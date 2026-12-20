@@ -26,5 +26,17 @@
     "reserve_mb": 64,
     "$comment_errors": "Unreadable files are logged by name up to this many; the rest only counted.",
     "log_errors": 50
+  },
+  "kernel": {
+    "$comment": "The running kernel's image, read from physical memory like tinkerglass-kernel's extract-config.py: /sys/kernel/vmcoreinfo names the VMCOREINFO note, whose SYMBOL(_stext), SYMBOL(swapper_pg_dir) and NUMBER(kimage_voffset) give the physical range of the kernel's code and read-only data. Nothing else of /dev/mem is read, and only inside the device tree's RAM ranges and outside its reserved-memory nodes. The device tree's node names are those of firmware 01.00.1600.",
+    "mem": "/dev/mem",
+    "vmcoreinfo": "/sys/kernel/vmcoreinfo",
+    "dt": "/proc/device-tree",
+    "memory": "memory",
+    "reserved": "reserved-memory",
+    "note_max": 65536,
+    "image_max_mb": 32,
+    "ranges_max": 64,
+    "file": "kernel.bin"
   }
 }

@@ -46,6 +46,15 @@ int fw_join(char *out, size_t n, const char *dir, const char *name);   /* "<dir>
 int fw_raw_resolve(fw_source *src);
 int fw_raw_dump(const fw_source *src, const char *dir, const char *file, uint64_t *done);
 
+/* kernel.c: the physical range of the running kernel's image (0, or -1 with a reason logged), and
+ * a copy of it */
+typedef struct {
+    char release[65];
+    uint64_t start, size;    /* physical address and length of the image */
+} fw_kernel;
+int fw_kernel_plan(fw_kernel *k);
+int fw_kernel_dump(const fw_kernel *k, const char *dir, const char *file, uint64_t *done);
+
 /* tar.c: every source into one archive; *unreadable counts files that could not be read */
 int fw_tar_dump(const fw_source *src, int n, const char *dir, const char *file, uint64_t *done, int *unreadable);
 

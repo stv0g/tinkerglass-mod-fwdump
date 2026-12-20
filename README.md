@@ -1,13 +1,14 @@
 # Firmware Dump (`fwdump`)
 
 Copies the goggles' filesystems to the SD card: the root and every filesystem on the internal
-storage, except the media partition with the recordings. Its page (More → tinkerglass → Mods →
-Firmware Dump) has two buttons:
+storage, except the media partition with the recordings, and the running kernel. Its page
+(More → tinkerglass → Mods → Firmware Dump) has three buttons:
 
 | Button | Writes | Use |
 |---|---|---|
 | **rootFS** | `rootfs.tar`: the files of every source filesystem, each at its mount point (owners, modes, links, device nodes, SELinux labels as pax `SCHILY.xattr.security.selinux` records) | browse or diff files: `tar -xpf rootfs.tar` (GNU tar: add `--xattrs --selinux` for the labels) |
 | **raw** | an image of the block device under each source filesystem, byte for byte (`<mount>.img`: `/system` → `system.img`, `/vendor` → `vendor.img`, `/data` → `data.img`) | mount on a PC: `mount -o ro,loop system.img /mnt` |
+| **kernel** | `kernel.bin`: the running kernel's code and read-only data (`_stext` up to `swapper_pg_dir`), as it is in memory | disassemble it (aarch64); `info.txt` has its physical address |
 
 The sources are found when a dump starts: `/`, then every filesystem `/proc/mounts` lists on a
 block device (such as `/system`, `/vendor`, `/data`), each once. Virtual filesystems (`/proc`,
@@ -31,10 +32,19 @@ them), and if `/data` is encrypted its image holds encrypted files. **rootFS** r
 the mounted filesystem instead; a file that changes meanwhile is stored at its size when the
 dump reached it.
 
-Each dump goes to `dump/<YYYY-MM-DD>_<rootfs|raw>/` on the card (`-2`, `-3`, … when that
+Each dump goes to `dump/<YYYY-MM-DD>_<rootfs|raw|kernel>/` on the card (`-2`, `-3`, … when that
 name exists), named after the goggles' clock; `info.txt` next to it says what was read. A dump
 is written into a hidden `.<name>.partial` folder and renamed only when it is complete; the
 next dump removes what an interrupted one left.
+
+**kernel** finds the image the way tinkerglass-kernel's `extract-config.py` does: `/sys/kernel/vmcoreinfo`
+names the VMCOREINFO note in physical memory, and its `SYMBOL(_stext)`, `SYMBOL(swapper_pg_dir)` and
+`NUMBER(kimage_voffset)` give the physical range. It reads `/dev/mem` read-only, only the note and
+that range, and only inside the device tree's RAM and outside its reserved-memory nodes; a layout
+it does not know (another firmware) is refused. The kernel is plain in RAM, so this is the
+decrypted, decompressed code with the boot-time patching (relocations, alternatives) applied: not
+byte for byte the image on flash, and without the header, `.init` and `.data`. The filesystem
+switches do not apply to it. Not yet validated on the goggles.
 
 Before it writes anything it checks that an SD card is mounted at `/mnt/media_rw/sdcard0` (in
 `/proc/mounts`, a filesystem of its own, not read-only), creates `dump/` if it is missing, and
@@ -47,6 +57,8 @@ Dump) has the details. One dump runs at a time; another press while it runs is i
 
 ## What it touches
 
+- Reads only: for **kernel**, the VMCOREINFO note and the kernel image in `/dev/mem` (the ranges
+  above, nothing else), and the device tree under `/proc/device-tree`.
 - Reads only: the source filesystems above (`contract.json` `dump`: `root`, `exclude`, and the
   switches' mount points and defaults in `fs_*`, the same as `mod.json` `config`), each
   without crossing into another mount, and for **raw** their block devices (found by `st_dev`

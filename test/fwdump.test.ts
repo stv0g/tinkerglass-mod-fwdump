@@ -1,5 +1,5 @@
 // The firmware dump program (mods/fwdump/src), built for the host with -DTG_HOST: the SD card
-// checks, the dump folder and its name, the tar of a tree and the raw copy split into parts.
+// checks, the dump folder and its name, the tar of a tree, the raw copy split into parts and the kernel image.
 // The goggles' paths are moved into a temporary tree by environment (TG_DUMP_*).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -65,9 +65,9 @@ function majmin(path: string): string {
   return `${major}:${minor}`;
 }
 
-test("the manifest is valid and has the two buttons", () => {
+test("the manifest is valid and has the three buttons", () => {
   const m = validateManifest(JSON.parse(readFileSync(resolve(HERE, "../mod.json"), "utf8")));
-  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"]]);
+  assert.deepEqual(m.menu?.map((x) => [x.label, x.args, x.kind]), [["rootFS", ["rootfs"], "action"], ["raw", ["raw"], "action"], ["kernel", ["kernel"], "action"]]);
 });
 
 test("a switch per filesystem in the settings, with the program's defaults (contract.json)", () => {
@@ -279,6 +279,72 @@ test("raw without a block device fails and leaves no partial folder", () => {
   assert.equal(r.code, 1);
   assert.equal(status(e).value, "Nothing to dump");
   assert.deepEqual(dumps(e), []);
+});
+
+const KERNEL_AT = 0x200000, KERNEL_SIZE = 0x20000, NOTE_AT = 0x10000;
+
+/** A device tree (64 MiB of RAM from 0, optionally one reserved range), a /dev/mem file holding a
+ * VMCOREINFO note and a kernel image at 2 MiB, and the vmcoreinfo file that points at the note. */
+function fakeKernel(e: Env, opts: { reserved?: [number, number]; release?: string } = {}) {
+  const dt = join(e.root, "dt"), mem = join(e.root, "mem"), info = join(e.root, "vmcoreinfo");
+  const be = (...n: number[]) => { const b = Buffer.alloc(n.length * 4); n.forEach((v, i) => b.writeUInt32BE(v, i * 4)); return b; };
+  mkdirSync(join(dt, "memory"), { recursive: true });
+  mkdirSync(join(dt, "reserved-memory/node@1"), { recursive: true });
+  for (const d of [".", "reserved-memory"]) {
+    writeFileSync(join(dt, d, "#address-cells"), be(2));
+    writeFileSync(join(dt, d, "#size-cells"), be(2));
+  }
+  writeFileSync(join(dt, "memory/reg"), be(0, 0, 0, 64 << 20));
+  const [rs, rl] = opts.reserved ?? [0x3000000, 0x1000];
+  writeFileSync(join(dt, "reserved-memory/node@1/reg"), be(0, rs, 0, rl));
+
+  const voffset = 0xffffff8000000000n;
+  const hex = (v: bigint) => v.toString(16);
+  const release = opts.release ?? execFileSync("uname", ["-r"], { encoding: "utf8" }).trim();
+  const desc = Buffer.from(`OSRELEASE=${release}\nPAGESIZE=4096\nSYMBOL(_stext)=${hex(voffset + BigInt(KERNEL_AT))}\n` +
+    `SYMBOL(swapper_pg_dir)=${hex(voffset + BigInt(KERNEL_AT + KERNEL_SIZE))}\nNUMBER(kimage_voffset)=${hex(voffset)}\n`);
+  const head = Buffer.alloc(24);
+  head.writeUInt32LE(11, 0);
+  head.writeUInt32LE(desc.length, 4);
+  head.write("VMCOREINFO", 12);
+  const note = Buffer.concat([head, desc, Buffer.alloc((4 - (desc.length % 4)) % 4)]);
+  const image = randomBytes(KERNEL_SIZE);
+  const ram = Buffer.alloc(KERNEL_AT + KERNEL_SIZE);
+  note.copy(ram, NOTE_AT);
+  image.copy(ram, KERNEL_AT);
+  writeFileSync(mem, ram);
+  writeFileSync(info, `${NOTE_AT.toString(16)} ${note.length.toString(16)}\n`);
+  return { image, env: { TG_DUMP_DT: dt, TG_DUMP_MEM: mem, TG_DUMP_VMCOREINFO: info } };
+}
+
+test("kernel: the image between _stext and swapper_pg_dir, found through VMCOREINFO", () => {
+  const e = fake();
+  const k = fakeKernel(e);
+  const r = run(e, "kernel", k.env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(dumps(e), [`${today()}_kernel`]);
+  const dir = join(e.sd, contract.dump.dir, `${today()}_kernel`);
+  assert.deepEqual(readdirSync(dir).sort(), ["info.txt", contract.kernel.file]);
+  assert.deepEqual(readFileSync(join(dir, contract.kernel.file)), k.image);
+  assert.match(readFileSync(join(dir, "info.txt"), "utf8"), new RegExp(`^kind=kernel\\n[^]*image=0x200000 size=${KERNEL_SIZE}\\n`));
+  assert.equal(status(e).value, "Saved");
+  assert.equal(status(e).tone, "green");
+});
+
+test("kernel: a range that touches reserved memory, or another release, is refused", () => {
+  const cases: [{ reserved?: [number, number]; release?: string }, RegExp][] = [
+    [{ reserved: [KERNEL_AT + 0x1000, 0x1000] }, /overlaps reserved memory/],
+    [{ release: "0.0.0-other" }, /release does not match/],
+  ];
+  for (const [opts, why] of cases) {
+    const e = fake();
+    const r = run(e, "kernel", fakeKernel(e, opts).env);
+    assert.equal(r.code, 1);
+    assert.equal(status(e).value, "Kernel not found");
+    assert.equal(status(e).tone, "red");
+    assert.match(readFileSync(join(e.run, contract.dump.log), "utf8"), why);
+    assert.deepEqual(dumps(e), [], "nothing is left on the card");
+  }
 });
 
 test("one dump at a time: a second start leaves the running one's status alone", () => {

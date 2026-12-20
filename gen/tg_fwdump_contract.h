@@ -26,4 +26,14 @@
 #define TG_DUMP_RESERVE_MB 64
 #define TG_DUMP_LOG_ERRORS 50
 
+#define TG_KERNEL_MEM "/dev/mem"
+#define TG_KERNEL_VMCOREINFO "/sys/kernel/vmcoreinfo"
+#define TG_KERNEL_DT "/proc/device-tree"
+#define TG_KERNEL_MEMORY "memory"
+#define TG_KERNEL_RESERVED "reserved-memory"
+#define TG_KERNEL_NOTE_MAX 65536
+#define TG_KERNEL_IMAGE_MAX_MB 32
+#define TG_KERNEL_RANGES_MAX 64
+#define TG_KERNEL_FILE "kernel.bin"
+
 #endif /* TG_FWDUMP_CONTRACT_H */

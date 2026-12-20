@@ -1,3 +1,7 @@
+# 1.1.0
+
+- Added the kernel button: dumps the running kernel's image (code and read-only data) from physical memory to `kernel.bin`
+
 # 1.0.3
 
 - Fixed: the rootFS and raw buttons were missing; the program is now built as a binary with a menu entry per button
